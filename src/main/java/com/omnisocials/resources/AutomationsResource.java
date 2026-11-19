@@ -84,9 +84,10 @@ public final class AutomationsResource extends ApiResource {
    * {@code limits} is a map of {@code max_sends} and {@code stop_at} (both
    * optional). {@code status} is {@code active} (default) or {@code paused}.
    * Meta rules, the same on Instagram and Facebook: one private reply per
-   * comment, within 7 days; OmniSocials caps sends at 180 DMs an hour per
+   * comment, within 7 days; OmniSocials caps sends at 700 DMs an hour per
    * account and platform, and on X at 15 per 15 minutes and 450 a day; an
-   * answer over a cap waits in a queue ({@code queued}) for up to an hour.
+   * answer over a cap waits in a queue ({@code queued}) for up to about a
+   * day on Instagram and Facebook (an hour on X).
    *
    * <p>Follow first (Instagram only): {@code follow_gate} in {@code actions}
    * (a map of {@code enabled}, {@code first_message} and
@@ -102,9 +103,39 @@ public final class AutomationsResource extends ApiResource {
    * {@code false} turns it off. The response carries the gate with its texts
    * ({@code null} on Facebook and X) and {@code stats.followed}.
    *
+   * <p>Follow-up (Instagram and Facebook): {@code follow_up} in
+   * {@code actions} (a map of {@code enabled}, {@code text},
+   * {@code delay_hours}, {@code button}, a map of {@code title} and
+   * {@code url}, and {@code tap}, a map of {@code text} and {@code button})
+   * sends one more DM {@code delay_hours} (1 to 23, default 23) after the
+   * answer (the {@code dm} text) went out. {@code text} is required when it
+   * is on (max 1000 characters, 640 with a {@code button}); {@code button}
+   * is an optional link button ({@code title} 1 to 20 characters,
+   * {@code url} an {@code https://} or {@code http://} address of up to
+   * 2000). Meta allows an automatic message only within 24 hours after the
+   * person's last DM, button tap or quick reply; the comment and the
+   * private reply do not open that window. So on an Instagram comment with
+   * Follow first off the first DM becomes a tap step, a short text with one
+   * button ({@code tap}, Instagram only, {@code text} max 640 and
+   * {@code button} max 20 characters; default "Tap the button and I'll send
+   * you the link 👇" / "Send me the link"): the tap sends the link, and
+   * until then the event is {@code waiting} with {@code follow_gate.mode}
+   * {@code tap}. People who never tap get no link and no follow-up. With
+   * Follow first on, its own tap is the tap; DM and story reply triggers
+   * need none. A Facebook comment answer has no button: only people who
+   * answer the DM in Messenger get the follow-up. {@code null},
+   * {@code false} or {@code enabled: false} turns it off and keeps the
+   * texts. The response carries {@code actions.follow_up} ({@code enabled},
+   * {@code text}, {@code delay_hours}, {@code button} or {@code null},
+   * {@code tap} filled in on Instagram and {@code null} on Facebook; the
+   * whole follow-up is {@code null} on X) and {@code stats.follow_ups_sent}
+   * / {@code stats.follow_ups_skipped}.
+   *
    * <p>Requires the {@code automations:write} scope (opt-in on the API key).
    * Errors: {@code 400 validation_error},
-   * {@code 400 follow_gate_instagram_only}, {@code 400 post_not_instagram},
+   * {@code 400 follow_gate_instagram_only},
+   * {@code 400 follow_up_not_supported} (a follow-up switched on on X),
+   * {@code 400 post_not_instagram},
    * {@code 400 post_not_facebook}, {@code 400 post_required},
    * {@code 404 post_not_found}, {@code 404 instagram_media_not_found},
    * {@code 404 facebook_post_not_found}, {@code 409 instagram_not_connected},
@@ -126,7 +157,10 @@ public final class AutomationsResource extends ApiResource {
    * {@code public_reply.enabled: false} or {@code variations: []} turns the
    * public reply off; {@code follow_gate.enabled: false} turns Follow first
    * off and keeps its texts, new texts keep the switch, and
-   * {@code follow_gate: null} turns it off; {@code limits.max_sends: null}
+   * {@code follow_gate: null} turns it off; {@code follow_up} merges the
+   * same way ({@code tap} key by key, {@code button: null} removes the
+   * button, {@code null}, {@code false} or {@code enabled: false} turns it
+   * off and keeps the texts); {@code limits.max_sends: null}
    * removes that limit.
    * {@code status: "paused"} pauses and {@code "active"} resumes; another
    * {@code post_id} / {@code instagram_media_id} / {@code facebook_post_id}
@@ -137,7 +171,8 @@ public final class AutomationsResource extends ApiResource {
    * {@code completed} automation starts again when its limits or trigger
    * change. Requires the
    * {@code automations:write} scope. {@code 400 no_fields} when the body is
-   * empty.
+   * empty; {@code 400 follow_up_not_supported} for a follow-up switched on
+   * on an X automation.
    */
   public JsonNode update(String id, Map<String, Object> params) {
     return client.patch("/automations/" + seg(id), params);
@@ -161,9 +196,10 @@ public final class AutomationsResource extends ApiResource {
    * {@code counts} is the number of events per outcome (an outcome with no
    * events is left out). Each event carries {@code kind} ({@code comment},
    * {@code dm}, {@code story_reply}), {@code outcome} (also {@code queued}:
-   * waits for a free slot under the send cap, out within the hour;
+   * waits for a free slot under the send cap, out as soon as there is room;
    * {@code opted_out}: the person replied STOP on X; and {@code waiting}:
-   * Follow first, asked to follow, the link goes out after the follow),
+   * Follow first, asked to follow, the link goes out after the follow, or
+   * the tap step of a follow-up, the link goes out after the tap),
    * {@code reason} / {@code reason_label} (X adds the skip reasons
    * {@code dms_closed}, {@code no_credits}, {@code opted_out} and
    * {@code automation_off}; Follow first adds {@code already_waiting};
@@ -174,8 +210,22 @@ public final class AutomationsResource extends ApiResource {
    * {@code public_reply}, {@code platform_message_id}, {@code follow_gate}
    * (Follow first: {@code state} {@code waiting} or {@code done},
    * {@code asked_at}, {@code taps}, {@code followed}, {@code checked},
-   * {@code after_ask}; else {@code null}), {@code created_at} and
-   * {@code sent_at}.
+   * {@code after_ask}, {@code mode}; else {@code null}; {@code mode} is
+   * {@code follow}, or {@code tap} for the tap step of a follow-up, which
+   * checks no follow: {@code checked} stays {@code false} and
+   * {@code followed} is {@code null} after the tap), {@code follow_up} (the
+   * follow-up of this answer: {@code state} {@code scheduled},
+   * {@code sending}, {@code sent}, {@code skipped} or {@code failed},
+   * {@code due_at}, {@code sent_at}, {@code reason},
+   * {@code reason_label}, {@code platform_message_id}; else {@code null}.
+   * {@code reason} only on {@code skipped} and {@code failed}:
+   * {@code automation_off}, {@code follow_up_off}, {@code plan_inactive},
+   * {@code opted_out}, {@code team_answered}, {@code window_closed} (the
+   * person's last tap or message is older than 24 hours minus 15 minutes)
+   * or {@code cannot_message} for a skip, the platform's error text or
+   * {@code interrupted} (a send that died midway, never sent again) for a
+   * failure; {@code reason_label} = the skip in plain words, or the error
+   * text), {@code created_at} and {@code sent_at}.
    */
   public JsonNode listEvents(String id) {
     return client.get("/automations/" + seg(id) + "/events");

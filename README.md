@@ -17,14 +17,14 @@ Maven:
 <dependency>
   <groupId>com.omnisocials</groupId>
   <artifactId>omnisocials-java</artifactId>
-  <version>0.18.0</version>
+  <version>0.19.0</version>
 </dependency>
 ```
 
 Gradle:
 
 ```groovy
-implementation "com.omnisocials:omnisocials-java:0.18.0"
+implementation "com.omnisocials:omnisocials-java:0.19.0"
 ```
 
 ## Quickstart
@@ -139,7 +139,7 @@ client.posts().update(proposal.get("id").asText(), Params.of("draft", false));
 
 ### Comment-to-DM automations
 
-Answer a keyword in an Instagram comment with a DM, once per person, with an optional public reply under the comment. Put `comment_dm_automation` on `create` (Instagram must be in `channels`) and the automation is bound to that post; it starts listening once the post is live. Needs the opt-in `automations:write` scope on the key. `client.automations()` manages the automations themselves (`list`, `get`, `create`, `update`, `delete`) and reads their activity (`listEvents`, `automations:read`). On `update`, `comment_dm_automation` as a map replaces the post's automation and an explicit `null` (`Params.builder().put("comment_dm_automation", null)`) removes it. Instagram rules: one private reply per comment, within 7 days; OmniSocials caps sends at 180 DMs an hour per account.
+Answer a keyword in an Instagram comment with a DM, once per person, with an optional public reply under the comment. Put `comment_dm_automation` on `create` (Instagram must be in `channels`) and the automation is bound to that post; it starts listening once the post is live. Needs the opt-in `automations:write` scope on the key. `client.automations()` manages the automations themselves (`list`, `get`, `create`, `update`, `delete`) and reads their activity (`listEvents`, `automations:read`). On `update`, `comment_dm_automation` as a map replaces the post's automation and an explicit `null` (`Params.builder().put("comment_dm_automation", null)`) removes it. Instagram rules: one private reply per comment, within 7 days; OmniSocials caps sends at 700 DMs an hour per account, and an answer over the cap waits in a queue for up to a day.
 
 ```java
 JsonNode post = client.posts().create(Params.builder()
@@ -176,6 +176,18 @@ client.automations().update(automationId, Params.of("actions", Params.of(
         "enabled", true,
         "first_message", Params.of("text", "Tap the button and I'll send you the link 👇", "button", "Send me the link"),
         "not_following", Params.of("text", "Almost there! Follow @yourbrand first, then tap the button again.", "button", "I follow now")))));
+```
+
+A follow-up (`follow_up` in the actions, Instagram and Facebook) sends one more DM `delay_hours` (1 to 23, default 23) after the answer went out, with an optional link `button`. Meta allows an automatic message only within 24 hours after the person's last DM, button tap or quick reply; the comment and the private reply do not open that window. So on an Instagram comment with Follow first off the first DM becomes a tap step, a short text with one button (`tap`, default "Tap the button and I'll send you the link 👇" / "Send me the link"), and the tap sends the DM text. Until the tap the event is `waiting` with `follow_gate.mode` `tap`; people who never tap get no link and no follow-up. With Follow first on, its own tap is the tap; DM and story reply triggers need none. A Facebook comment answer has no button, so only people who answer the DM in Messenger get the follow-up. At send time it is skipped when the automation is off, the person said stop, your team answered by hand or the window closed: each event's `follow_up` object carries `state`, `due_at`, `sent_at` and `reason` / `reason_label`, and `stats.follow_ups_sent` / `stats.follow_ups_skipped` count them. `null`, `false` or `enabled` `false` turns it off and keeps the texts; on `update` it merges (`button` `null`, through `Params.builder().put("button", null)`, removes the button). `enabled` `true` on an X automation is a `400 follow_up_not_supported`.
+
+```java
+client.automations().update(automationId, Params.of("actions", Params.of(
+    "dm", Params.of("text", "Here is the guide: https://example.com/guide"),
+    "follow_up", Params.of(
+        "enabled", true,
+        "text", "Did the guide help? Book a free call if you want a hand.",
+        "delay_hours", 23,
+        "button", Params.of("title", "Book a call", "url", "https://example.com/call")))));
 ```
 
 A Facebook Page works the same way, and the DM lands in Messenger: put `platform` `facebook` in the `client.automations().create(...)` params, or `facebook_post_id` for a Page post published outside OmniSocials. On a post, `platforms` `["instagram", "facebook"]` inside `comment_dm_automation` makes one automation per channel with the same keywords and DM. Facebook has no story replies.

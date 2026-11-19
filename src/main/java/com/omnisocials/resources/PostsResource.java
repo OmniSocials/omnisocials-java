@@ -194,7 +194,8 @@ public final class PostsResource extends ApiResource {
    * {@code match}), {@code actions} ({@code dm} with {@code text}, optional
    * {@code public_reply} with {@code enabled} and {@code variations},
    * optional {@code follow_gate}, Follow first, which applies to the
-   * Instagram automation only), {@code limits} ({@code max_sends},
+   * Instagram automation only, optional {@code follow_up}, the follow-up,
+   * which applies to both), {@code limits} ({@code max_sends},
    * {@code stop_at}) and
    * {@code platforms} ({@code ["instagram", "facebook"]}: one automation per
    * listed channel, each a channel of the post; without it Instagram when the
@@ -274,8 +275,9 @@ public final class PostsResource extends ApiResource {
    * as a map replaces the post's comment-to-DM automations (a channel no
    * longer in {@code platforms} loses its automation), an explicit
    * {@code null} ({@code Params.builder().put("comment_dm_automation", null)})
-   * removes them all, and omitting the key leaves them untouched. Needs the
-   * {@code automations:write} scope.
+   * removes them all, and omitting the key leaves them untouched. An
+   * {@code actions} without {@code follow_up} keeps the stored follow-up.
+   * Needs the {@code automations:write} scope.
    *
    * <p>{@code discord} merges into the stored Discord options: a key set to
    * {@code null} ({@code Params.of("poll", null)}) removes that option, an
