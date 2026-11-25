@@ -17,14 +17,14 @@ Maven:
 <dependency>
   <groupId>com.omnisocials</groupId>
   <artifactId>omnisocials-java</artifactId>
-  <version>0.19.0</version>
+  <version>0.20.0</version>
 </dependency>
 ```
 
 Gradle:
 
 ```groovy
-implementation "com.omnisocials:omnisocials-java:0.19.0"
+implementation "com.omnisocials:omnisocials-java:0.20.0"
 ```
 
 ## Quickstart
@@ -790,6 +790,20 @@ while (next != null && !next.isNull()) {
           "message_id", message.get("id").asText(), // the comment being answered, not the newest one
           "include_next", true));
   next = reply.get("next"); // JSON null when nothing else is waiting; "remaining" sits beside it
+}
+```
+
+### Tag the commenter on Facebook
+
+On a Facebook comment, pass `mention_author` = `true` to `reply` and OmniSocials puts the tag `@[<commenter id>]` before your text: the reply starts with the commenter's name as a clickable link, and Facebook notifies them. Do not write the name or `@[id]` yourself. The answer then carries `mention` with `mention.status`: `tagged` (clickable tag), `plain_name` (Facebook did not accept the tag; the reply was edited to start with "@Name" as plain text), `failed` (the reply can show the raw `@[id]` text: delete it with `deleteMessage(data.id)` and send it again without the option) or `unverified` (posted, but not checked). Only comments on the Facebook Page's own posts; any other conversation answers 400 `mention_not_supported` and nothing is sent.
+
+```java
+JsonNode result = client.inbox().reply(conversationId, Map.of(
+    "text", "Thanks, we ship to Belgium too!",
+    "message_id", messageId,
+    "mention_author", true)); // Facebook comments only; do not write the name yourself
+if (!"tagged".equals(result.get("mention").get("status").asText())) {
+  System.out.println(result.get("mention").get("message").asText());
 }
 ```
 

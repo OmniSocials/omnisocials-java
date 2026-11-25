@@ -195,6 +195,20 @@ public final class InboxResource extends ApiResource {
    * {@code remaining} in the response. Saves the extra call when working
    * through the inbox.
    *
+   * <p>Facebook comment replies: pass {@code mention_author} = {@code true}
+   * to tag the commenter. OmniSocials puts {@code @[<commenter id>]} before
+   * the text, so the reply starts with their name as a clickable link and
+   * Facebook notifies them; do not write the name yourself. The response then
+   * carries {@code mention} ({@code status}, {@code name}, {@code message}),
+   * where {@code status} is {@code tagged} (clickable tag, person notified),
+   * {@code plain_name} (Facebook did not accept the tag; the reply was edited
+   * to start with "@Name" as plain text), {@code failed} (the tag and the
+   * edit failed; the reply can show the raw {@code @[id]} text: delete it
+   * with {@link #deleteMessage(String)} on {@code data.id} and send it again without
+   * {@code mention_author}) or {@code unverified} (posted, but the tag could
+   * not be checked). Any other conversation throws a 400 with code
+   * {@code mention_not_supported} and nothing is sent.
+   *
    * <p>{@code conversationId} is URL-encoded for you.
    */
   public JsonNode reply(String conversationId, Map<String, Object> params) {
