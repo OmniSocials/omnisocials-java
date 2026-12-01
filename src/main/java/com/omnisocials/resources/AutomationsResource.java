@@ -16,7 +16,7 @@ import java.util.Map;
  * for the workspace; every X answer ends with "Reply STOP to stop automatic
  * messages." and a person who replies STOP gets no automatic DM again.
  * The scopes are opt-in on the API key: {@code automations:read}
- * for list / get / listEvents, {@code automations:write} for create / update /
+ * for list / get / listEvents / results / eventStory, {@code automations:write} for create / update /
  * delete (and for {@code comment_dm_automation} on
  * {@link PostsResource#create(Map)}).
  */
@@ -73,7 +73,7 @@ public final class AutomationsResource extends ApiResource {
    * {@code next_post} or {@code any} needs none.
    *
    * <p>{@code actions} is required: {@code Map.of("dm", Map.of("text", "..."))}
-   * (max 1000 characters) plus an optional {@code public_reply}
+   * (max 1000 characters, 640 with a {@code button}) plus an optional {@code public_reply}
    * ({@code enabled}, {@code variations}; comment kind only, up to 10 of 300
    * characters). {@code trigger} is a map of {@code kinds} (one or more of
    * {@code comment}, {@code dm}, {@code story_reply}; default
@@ -81,6 +81,12 @@ public final class AutomationsResource extends ApiResource {
    * {@code next_post}, {@code any}), {@code keywords} (up to 20 of 60
    * characters, required unless {@code match} is {@code any}) and
    * {@code match} ({@code word} default, {@code contains}, {@code any}).
+   * {@code word} is the keyword as a whole word, in the forms people write
+   * it (capitals, accents, fancy letters, longer letter runs like
+   * "guideee", a plural or common ending like "guides"), never part of
+   * another word ("linkedin" does not match "link"), no typos;
+   * {@code contains} finds it anywhere in the text; {@code any} answers
+   * every comment or message.
    * {@code limits} is a map of {@code max_sends} and {@code stop_at} (both
    * optional). {@code status} is {@code active} (default) or {@code paused}.
    * Meta rules, the same on Instagram and Facebook: one private reply per
@@ -129,12 +135,38 @@ public final class AutomationsResource extends ApiResource {
    * {@code text}, {@code delay_hours}, {@code button} or {@code null},
    * {@code tap} filled in on Instagram and {@code null} on Facebook; the
    * whole follow-up is {@code null} on X) and {@code stats.follow_ups_sent}
-   * / {@code stats.follow_ups_skipped}.
+   * / {@code stats.follow_ups_skipped}. A tap on the follow-up's button is
+   * counted the same way as the DM's link button when its {@code url}
+   * starts with {@code https://} (an {@code http://} button goes out as it
+   * is, not counted; {@code stats.follow_up_clicks}).
+   *
+   * <p>Link button (Instagram and Facebook): {@code button} in the
+   * {@code dm} map ({@code Map.of("text", "...", "button", Map.of("title",
+   * "Get the guide", "url", "https://..."))}) puts a link button under the
+   * DM. {@code title} holds 1 to 20 characters and {@code url} is an
+   * {@code https://} address of up to 900 (an {@code http://} address is a
+   * {@code 400 validation_error}; the response carries the parsed address,
+   * so a space becomes {@code %20}); with a button the DM text holds 640 characters (else 1000). Instagram shows it
+   * as a button on every answer; Facebook on a DM answer in Messenger,
+   * while a Facebook comment answer (the private reply) carries the address
+   * on its own line under the text instead, and that one is not counted.
+   * The button opens a short link on OmniSocials that counts the tap and
+   * forwards to {@code url}; it works for 60 days after the DM and while the
+   * organisation has a plan, and a link checker never counts. A link
+   * written in the DM text itself is never rewritten or counted. X has no buttons in DMs: a button on an X
+   * automation is a {@code 400 dm_button_not_supported} ({@code null} is
+   * fine). The response carries {@code actions.dm.button} ({@code title},
+   * {@code url}, or {@code null}; always {@code null} on X) and the stats
+   * {@code linked} (answers sent with a counted button), {@code clicked}
+   * (those buttons tapped, the first tap per answer),
+   * {@code follow_up_clicks} and {@code answered} (people who wrote back
+   * within 7 days of the answer).
    *
    * <p>Requires the {@code automations:write} scope (opt-in on the API key).
    * Errors: {@code 400 validation_error},
    * {@code 400 follow_gate_instagram_only},
    * {@code 400 follow_up_not_supported} (a follow-up switched on on X),
+   * {@code 400 dm_button_not_supported} (a DM link button on X),
    * {@code 400 post_not_instagram},
    * {@code 400 post_not_facebook}, {@code 400 post_required},
    * {@code 404 post_not_found}, {@code 404 instagram_media_not_found},
@@ -160,7 +192,11 @@ public final class AutomationsResource extends ApiResource {
    * {@code follow_gate: null} turns it off; {@code follow_up} merges the
    * same way ({@code tap} key by key, {@code button: null} removes the
    * button, {@code null}, {@code false} or {@code enabled: false} turns it
-   * off and keeps the texts); {@code limits.max_sends: null}
+   * off and keeps the texts); a {@code dm} without {@code button} keeps
+   * the stored link button, a new one replaces it (send {@code title} and
+   * {@code url} together) and {@code dm.button: null} (through
+   * {@code Params.builder().put("button", null)}) removes it and keeps the
+   * text; {@code limits.max_sends: null}
    * removes that limit.
    * {@code status: "paused"} pauses and {@code "active"} resumes; another
    * {@code post_id} / {@code instagram_media_id} / {@code facebook_post_id}
@@ -172,7 +208,8 @@ public final class AutomationsResource extends ApiResource {
    * change. Requires the
    * {@code automations:write} scope. {@code 400 no_fields} when the body is
    * empty; {@code 400 follow_up_not_supported} for a follow-up switched on
-   * on an X automation.
+   * on an X automation; {@code 400 dm_button_not_supported} for a DM link
+   * button on an X automation.
    */
   public JsonNode update(String id, Map<String, Object> params) {
     return client.patch("/automations/" + seg(id), params);
@@ -194,7 +231,9 @@ public final class AutomationsResource extends ApiResource {
    * <p>The response is not the plain list envelope: {@code { data: [...],
    * counts: { sent: 12, skipped: 3 }, pagination: {...} }}, where
    * {@code counts} is the number of events per outcome (an outcome with no
-   * events is left out). Each event carries {@code kind} ({@code comment},
+   * events is left out), plus {@code clicked} and {@code answered} over all
+   * events of the automation (they overlap the outcome counts, so do not add
+   * them up). Each event carries {@code kind} ({@code comment},
    * {@code dm}, {@code story_reply}), {@code outcome} (also {@code queued}:
    * waits for a free slot under the send cap, out as soon as there is room;
    * {@code opted_out}: the person replied STOP on X; and {@code waiting}:
@@ -225,21 +264,105 @@ public final class AutomationsResource extends ApiResource {
    * or {@code cannot_message} for a skip, the platform's error text or
    * {@code interrupted} (a send that died midway, never sent again) for a
    * failure; {@code reason_label} = the skip in plain words, or the error
-   * text), {@code created_at} and {@code sent_at}.
+   * text; {@code clicked_at}, the first tap on the follow-up's link
+   * button), {@code linked} ({@code true} when the answer carried a link
+   * button that counts taps), {@code clicked_at} (the first tap on the DM's
+   * link button, or {@code null}), {@code replied_at} (when the person
+   * wrote back within 7 days of the answer, the first time only, or
+   * {@code null}), {@code match} ({@code keyword} and {@code word} when the
+   * text matched the keyword in another form, such as "link" written as
+   * "LINKS"; {@code null} when it matched as written; {@code word} is
+   * {@code null} on a {@code dm} or {@code story_reply} event when the key
+   * lacks {@code inbox:read}), {@code created_at} and {@code sent_at}.
    */
   public JsonNode listEvents(String id) {
     return client.get("/automations/" + seg(id) + "/events");
   }
 
   /**
-   * {@code GET /automations/:id/events?outcome=&limit=&offset=} - the
-   * activity with filters. Query params: {@code outcome} ({@code sent} |
+   * {@code GET /automations/:id/events?outcome=&filter=&limit=&offset=} -
+   * the activity with filters. Query params: {@code outcome} ({@code sent} |
    * {@code skipped} | {@code failed} | {@code pending} | {@code queued} |
-   * {@code opted_out} | {@code waiting}), {@code limit} (1 to
+   * {@code opted_out} | {@code waiting} | {@code not_sent}: {@code skipped}
+   * and {@code failed} together, the people who got no DM), {@code filter} ({@code clicked}:
+   * people who tapped the DM's link button; {@code answered}: people who
+   * wrote back within 7 days of the answer; another value is ignored),
+   * {@code limit} (1 to
    * 100, default 25), {@code offset}. See {@link #listEvents(String)} for the
    * response shape ({@code data}, {@code counts}, {@code pagination}).
    */
   public JsonNode listEvents(String id, Map<String, Object> query) {
     return client.get("/automations/" + seg(id) + "/events", query);
+  }
+
+  /**
+   * {@code GET /automations/:id/results} - how the automation did over the
+   * last 30 days, step by step. Requires the {@code automations:read} scope;
+   * {@code 404 not_found} when the automation is not in the key's workspace.
+   *
+   * <p>Returns {@code { data: { period, from, to, unit, time_zone, steps,
+   * comments, not_sent, series, posts } }}: {@code steps} counts the events made in
+   * the period ({@code commented}, {@code got_dm}, {@code tapped},
+   * {@code got_link}, {@code followed}, {@code linked}, {@code clicked},
+   * {@code follow_ups}, {@code follow_up_clicked}, {@code answered},
+   * {@code variants}, {@code public_replies}); {@code comments} is the
+   * number of comments on the automation's posts in the period
+   * ({@code null} without a comment trigger); {@code not_sent} says why
+   * people got no DM ({@code label}, {@code outcome}, {@code count}, most
+   * first); {@code series} has one count per step per day ({@code day},
+   * {@code sent}, {@code clicked} (first link taps), {@code commented},
+   * {@code answered}, {@code not_sent}, {@code tapped}, {@code got_link},
+   * {@code follow_ups}), or per week from Monday when {@code unit} is
+   * {@code week} (period {@code all}), every day of the period present;
+   * {@code posts} lists the posts that went live through OmniSocials on the
+   * automation's channel in the period ({@code post_id}, {@code day},
+   * {@code platform}, {@code kind}, {@code title}, {@code thumbnail} or
+   * {@code null}; oldest first, at most 9, empty on X and without a comment
+   * trigger).
+   */
+  public JsonNode results(String id) {
+    return client.get("/automations/" + seg(id) + "/results");
+  }
+
+  /**
+   * {@code GET /automations/:id/results?period=&time_zone=} - the results
+   * of a chosen period. Query params: {@code period} ({@code 7d} |
+   * {@code 30d} default | {@code all}, since the automation was made;
+   * another value is a {@code 400 validation_error}) and {@code time_zone}
+   * (an IANA name such as {@code Europe/Amsterdam}, default {@code UTC}: the
+   * days of {@code series} are counted in it; an unknown zone falls back to
+   * UTC, and the answer's {@code time_zone} says which one was used). See
+   * {@link #results(String)} for the response shape.
+   */
+  public JsonNode results(String id, Map<String, Object> query) {
+    return client.get("/automations/" + seg(id) + "/results", query);
+  }
+
+  /**
+   * {@code GET /automations/:id/events/:event_id/story} - one person's whole
+   * story with the automation, the dashboard's person panel. Take
+   * {@code eventId} from {@link #listEvents(String, Map)} (its {@code filter}
+   * {@code clicked} or {@code answered} lists the people who tapped or wrote
+   * back). Requires the {@code automations:read} scope;
+   * {@code 400 validation_error} when {@code eventId} is not a number,
+   * {@code 404 not_found} when the automation is not in the key's workspace
+   * or the event is not one of its events.
+   *
+   * <p>Returns {@code { data: { event_id, event, kind, said, post, dm,
+   * messages } }}: {@code event} is the same object as one row of
+   * {@link #listEvents(String)}; {@code kind} is {@code comment}, {@code dm}
+   * or {@code story_reply}; {@code said} is what the person wrote;
+   * {@code post} is the post the comment is on ({@code caption},
+   * {@code thumbnail}; {@code null} for a DM or story reply); {@code dm} is
+   * the automation's current DM ({@code text}, {@code button} label);
+   * {@code messages} is the DM conversation from the comment to 8 days
+   * later ({@code id}, {@code direction} {@code incoming} or
+   * {@code outgoing}, {@code text}, {@code at}, {@code automation}).
+   * {@code messages}, and {@code said} on a {@code dm} or
+   * {@code story_reply}, are {@code null} unless the key has the
+   * {@code inbox:read} scope.
+   */
+  public JsonNode eventStory(String id, String eventId) {
+    return client.get("/automations/" + seg(id) + "/events/" + seg(eventId) + "/story");
   }
 }

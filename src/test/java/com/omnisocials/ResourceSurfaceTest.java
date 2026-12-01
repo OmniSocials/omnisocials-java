@@ -125,7 +125,15 @@ class ResourceSurfaceTest {
   @Test
   void automationsSurface() {
     assertHasMethods(
-        AutomationsResource.class, "list", "get", "create", "update", "delete", "listEvents");
+        AutomationsResource.class,
+        "list",
+        "get",
+        "create",
+        "update",
+        "delete",
+        "listEvents",
+        "results",
+        "eventStory");
   }
 
   @Test

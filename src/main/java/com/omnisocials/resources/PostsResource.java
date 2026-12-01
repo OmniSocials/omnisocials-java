@@ -187,6 +187,14 @@ public final class PostsResource extends ApiResource {
    * {@code platform}, {@code media_url}, {@code ratio}, {@code target} and
    * {@code crop_url}).
    *
+   * <p>A top-level body field the endpoint does not read is no error, but
+   * the {@code warnings} array then starts with an {@code ignored_fields}
+   * entry whose {@code fields} lists them (e.g. {@code ["platforms"]}, at
+   * most 20, each cut to 64 characters); nothing under them was saved.
+   * Channel options go at the top level
+   * ({@code "linkedin": {"first_comment": ...}}), not under
+   * {@code platforms}.
+   *
    * <p>{@code comment_dm_automation} binds a comment-to-DM automation to the
    * post (Instagram or Facebook must be in {@code channels}): a keyword in a
    * comment is answered with a DM, once per person, with an optional public
@@ -265,7 +273,9 @@ public final class PostsResource extends ApiResource {
    * {@code "crop"} crops an image that was kept. Like {@link #create(Map)},
    * the response can carry a top-level {@code warnings} array with
    * {@code image_fit} entries when the update changes the images or
-   * {@code media_fit}.
+   * {@code media_fit}, and an {@code ignored_fields} entry first when the
+   * body has top-level fields the update does not read (listed in
+   * {@code fields}).
    *
    * <p>See {@link #create(Map)} for the X link-post credit gate (402
    * {@code x_credits_insufficient}), which also applies here when the update
@@ -289,6 +299,18 @@ public final class PostsResource extends ApiResource {
    * only {@code tags} works on every post, published ones included. To
    * change a few tags on many posts at once, use
    * {@link TagsResource#apply(Map)}.
+   *
+   * <p>{@code link_url} (http or https) sets the link card (LinkedIn and
+   * Facebook text posts), as on {@link #create(Map)}: the same URL as stored
+   * keeps the stored title, description and thumbnail; another URL starts a
+   * new card with only this request's link fields; an explicit {@code null}
+   * (or {@code ""}) removes the card, and omitting the key leaves it
+   * untouched. {@code link_title}, {@code link_description} and
+   * {@code link_thumbnail_url}: a string sets it, {@code null} (or
+   * {@code ""}) clears it; without {@code link_url} they change the stored
+   * card (a post without a card answers 400). {@code link_thumbnail_url}
+   * must be http or https: unlike {@link #create(Map)}, which drops a bad
+   * thumbnail, an update answers 400.
    *
    * <p>409 answers, where nothing is changed: {@code post_publishing} while
    * the post is publishing (status {@code posting}) or a retry publishes one

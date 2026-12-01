@@ -17,14 +17,14 @@ Maven:
 <dependency>
   <groupId>com.omnisocials</groupId>
   <artifactId>omnisocials-java</artifactId>
-  <version>0.20.0</version>
+  <version>0.22.0</version>
 </dependency>
 ```
 
 Gradle:
 
 ```groovy
-implementation "com.omnisocials:omnisocials-java:0.20.0"
+implementation "com.omnisocials:omnisocials-java:0.22.0"
 ```
 
 ## Quickstart
@@ -79,7 +79,7 @@ The API allows **100 requests per minute** per API key. When you exceed it, the 
 
 ## Return values and params
 
-Methods return the parsed response body as-is (Jackson `JsonNode`): single items come back as `{ "data": {...} }`, lists as `{ "data": [...], "pagination": {...} }`, and some responses carry extra sibling keys (media uploads include `compatibility`, PDF uploads include `slides` and `media_ids`, post creates targeting X with a URL in the text include `warnings`). Endpoints that respond `204 No Content` (deletes) return `null`.
+Methods return the parsed response body as-is (Jackson `JsonNode`): single items come back as `{ "data": {...} }`, lists as `{ "data": [...], "pagination": {...} }`, and some responses carry extra sibling keys (media uploads include `compatibility`, PDF uploads include `slides` and `media_ids`, post create and update answers can include `warnings`: `x_url_post_credits`, `image_fit` and `ignored_fields`). Endpoints that respond `204 No Content` (deletes) return `null`.
 
 Request params are `Map<String, Object>`. Use the fluent `Params` helper, or any map you like:
 
@@ -139,7 +139,7 @@ client.posts().update(proposal.get("id").asText(), Params.of("draft", false));
 
 ### Comment-to-DM automations
 
-Answer a keyword in an Instagram comment with a DM, once per person, with an optional public reply under the comment. Put `comment_dm_automation` on `create` (Instagram must be in `channels`) and the automation is bound to that post; it starts listening once the post is live. Needs the opt-in `automations:write` scope on the key. `client.automations()` manages the automations themselves (`list`, `get`, `create`, `update`, `delete`) and reads their activity (`listEvents`, `automations:read`). On `update`, `comment_dm_automation` as a map replaces the post's automation and an explicit `null` (`Params.builder().put("comment_dm_automation", null)`) removes it. Instagram rules: one private reply per comment, within 7 days; OmniSocials caps sends at 700 DMs an hour per account, and an answer over the cap waits in a queue for up to a day.
+Answer a keyword in an Instagram comment with a DM, once per person, with an optional public reply under the comment. Put `comment_dm_automation` on `create` (Instagram must be in `channels`) and the automation is bound to that post; it starts listening once the post is live. Needs the opt-in `automations:write` scope on the key. `client.automations()` manages the automations themselves (`list`, `get`, `create`, `update`, `delete`) and reads their activity, results and one person's story (`listEvents`, `results`, `eventStory`, `automations:read`). On `update`, `comment_dm_automation` as a map replaces the post's automation and an explicit `null` (`Params.builder().put("comment_dm_automation", null)`) removes it. Instagram rules: one private reply per comment, within 7 days; OmniSocials caps sends at 700 DMs an hour per account, and an answer over the cap waits in a queue for up to a day.
 
 ```java
 JsonNode post = client.posts().create(Params.builder()
@@ -189,6 +189,45 @@ client.automations().update(automationId, Params.of("actions", Params.of(
         "delay_hours", 23,
         "button", Params.of("title", "Book a call", "url", "https://example.com/call")))));
 ```
+
+The DM itself can carry a link button (`button` in the `dm` map, Instagram and Facebook): `title` 1 to 20 characters, `url` an https:// address of up to 900 characters (an http:// address is a `400 validation_error`; the answer carries the parsed address, so a space becomes `%20`). With a button the DM text holds 640 characters (else 1000). Instagram shows the button on every answer; Facebook on a DM answer in Messenger, while a Facebook comment answer carries the address on its own line under the text instead (that one is not counted). The button opens a short link on OmniSocials that counts the tap and forwards to your address (for 60 days after the DM and while your organisation has a plan; a link checker never counts), so `stats.linked` and `stats.clicked` say how many answers had a button and how many were tapped (the follow-up's button is counted the same way when its address starts with https://, in `stats.follow_up_clicks`); a link written in the DM text itself is never rewritten or counted. `stats.answered` counts the people who wrote back within 7 days. On `update` a `dm` without `button` keeps the stored one, and `button` `null` (through `Params.builder().put("button", null)`) removes it and keeps the text. X has no buttons in DMs: a button there is a `400 dm_button_not_supported`.
+
+```java
+client.automations().create(Params.of(
+    "post_id", "9123",
+    "trigger", Params.of("keywords", List.of("guide")),
+    "actions", Params.of(
+        "dm", Params.of(
+            "text", "Here is the guide 👇",
+            "button", Params.of("title", "Get the guide", "url", "https://example.com/guide")))));
+```
+
+`results` shows how an automation did over the last 7 or 30 days (`period` `7d`, `30d`, the default, or `all`): the people at each step (`steps`: commented, got the DM, tapped, got the link, clicked the link, wrote back, and more), why people got no DM (`not_sent`), one count per step per day (`series`: sent, clicked, commented, answered, not_sent, tapped, got_link, follow_ups; counted in `time_zone`; per week from Monday for `all`) and the posts that went live in the period (`posts`, at most 9, oldest first). `listEvents` takes `filter` `clicked` (tapped the link button) or `answered` (wrote back), and `outcome` `not_sent` (skipped and failed together); its `counts` carry `clicked` and `answered` too; each event has `linked`, `clicked_at`, `replied_at` and `match` (the keyword and the form it was written in, such as "link" as "LINKS", or `null`).
+
+```java
+JsonNode results = client.automations().results(automationId,
+    Params.of("period", "7d", "time_zone", "Europe/Amsterdam")).get("data");
+System.out.println(results.get("steps").get("got_dm") + " got the DM, "
+    + results.get("steps").get("clicked") + " tapped the link");
+for (JsonNode day : results.get("series")) {
+  System.out.println(day.get("day").asText() + ": " + day.get("sent") + " sent, " + day.get("clicked") + " clicked");
+}
+
+JsonNode clicked = client.automations().listEvents(automationId, Params.of("filter", "clicked"));
+```
+
+`eventStory` reads one person's whole story: the event, what they wrote (`said`), the post they commented on, the automation's DM and the DM conversation from the comment to 8 days later (`messages`). `messages`, and `said` on a DM or story reply, are `null` unless the key has `inbox:read`.
+
+```java
+String eventId = clicked.get("data").get(0).get("id").asText();
+JsonNode story = client.automations().eventStory(automationId, eventId).get("data");
+System.out.println(story.get("kind").asText() + ": " + story.get("said").asText());
+for (JsonNode m : story.get("messages")) {
+  System.out.println(m.get("at").asText() + " " + m.get("direction").asText() + ": " + m.get("text").asText());
+}
+```
+
+Keywords with `match` `word` (the default) also catch the forms people write: capitals, accents and fancy letters, longer letter runs ("guideee"), a plural or common ending ("guides"). A keyword never matches inside another word ("linkedin" does not match "link"), and typos do not match.
 
 A Facebook Page works the same way, and the DM lands in Messenger: put `platform` `facebook` in the `client.automations().create(...)` params, or `facebook_post_id` for a Page post published outside OmniSocials. On a post, `platforms` `["instagram", "facebook"]` inside `comment_dm_automation` makes one automation per channel with the same keywords and DM. Facebook has no story replies.
 
