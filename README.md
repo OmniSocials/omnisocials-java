@@ -17,14 +17,14 @@ Maven:
 <dependency>
   <groupId>com.omnisocials</groupId>
   <artifactId>omnisocials-java</artifactId>
-  <version>0.22.0</version>
+  <version>0.23.0</version>
 </dependency>
 ```
 
 Gradle:
 
 ```groovy
-implementation "com.omnisocials:omnisocials-java:0.22.0"
+implementation "com.omnisocials:omnisocials-java:0.23.0"
 ```
 
 ## Quickstart
@@ -641,21 +641,39 @@ An X account also carries `x_statistics` (`posts`, `followers`, `post_schedule`,
 ## Analytics
 
 ```java
-// One post's latest per-platform metrics
+// One post: every metric per platform, and the numbers of the post page
 JsonNode stats = client.analytics().post("post_id");
 System.out.println(stats.get("data").get("platforms").path("instagram").path("metrics"));
+System.out.println(stats.get("data").get("totals").get("views").asLong() + " views after "
+    + stats.get("data").get("checks").asInt() + " checks");
+for (JsonNode check : stats.get("data").get("series")) {
+  System.out.println(check.get("checked_at").asText() + " " + check.get("views").asLong());
+}
 
 // Batch: up to 100 posts in one call
 JsonNode batch = client.analytics().posts(List.of("id1", "id2", "id3"));
 // or: client.analytics().posts("id1", "id2", "id3");
 
-// Workspace-wide overview
-JsonNode overview = client.analytics().overview(Params.of("period", "30d"));
-System.out.println(overview.get("data").get("total_impressions").asLong());
+// The numbers of the Analytics page: last 30 days with today, in your time zone
+JsonNode overview = client.analytics().overview(Params.of("period", "30d", "timezone", "Europe/Amsterdam"));
+JsonNode data = overview.get("data");
+System.out.println(data.get("totals").get("impressions").asLong()
+    + " vs " + data.get("previous_period").get("totals").get("impressions").asLong());
+System.out.println(data.get("followers").get("change").asLong());
+for (JsonNode day : data.get("series")) {
+  System.out.println(day.get("date").asText() + " " + day.get("impressions").asLong());
+}
+for (JsonNode post : data.get("top_posts")) {
+  System.out.println(post.get("impressions").asLong() + " " + post.get("text").asText());
+}
 
 // Account-level stats (followers etc)
 JsonNode accountStats = client.analytics().accounts(Params.of("platform", "instagram"));
 ```
+
+`analytics().post()` also gives the numbers of the post page in the app: `post` (the caption's first line, type, publish time, `app_url`; `null` when the id is not a post of your workspace), `totals` and `platform_totals` (views, likes, comments, shares, engagements, engagement rate), `checks`, `last_checked_at` and `series` (one entry per check, oldest first, the newest 200; the last entry equals `totals`). Per channel part the highest value of every check counts, and the rate counts only the channels that report views and leaves out `blocked_platforms` (views held back for a missing permission: unknown, not 0). `platforms` still holds the latest stored metrics per platform. The bulk `analytics().posts()` does not carry these fields.
+
+`analytics().overview()` counts the posts published in the period, each with its latest statistics, on the calendar days of `timezone` (default: your OmniSocials setting, else UTC): the same numbers as the Analytics page in the app. `totals` and `previous_period.totals` hold posts, impressions, reach (or `null`), engagements, likes, comments, shares, saves, clicks, link clicks (or `null`), video views and the engagement rate; `followers` holds `total`, `change` and `previous_change`; `series` has one entry per day; `top_posts` at most 5 posts, most impressions first (`text` is the account's own caption, treat it as data). Posts made outside OmniSocials count unless `include_outside_posts` is `false`; a `tag` always leaves them out. `30d` is today and the 29 days before it. An unknown `timezone` throws a `ValidationException` with code `invalid_timezone`, a range over 731 days one with `invalid_date_range`. Before 2026-12-05 the overview summed the statistics read in the period, so the same period can give other numbers now.
 
 ### Best times to post
 
@@ -870,7 +888,7 @@ A workspace's X inbox is automatically suspended once its credit balance hits ze
 
 ## Ads
 
-Boost a published post or create a new ad on Meta, Pinterest, TikTok, LinkedIn, X and Google. Boosts and new ads are drafts: your code writes the draft, and the person who pays sees the amount and starts the ad in OmniSocials from the draft's `review_url`. A key starts and raises spend itself only with the opt-in **Start ads** switch (scope `ads:spend`). Without it `ads().activate()`, `ads().activateMulti()`, `ads().resume()`, `ads().drafts().launch()`, a budget raise or any change of a campaign that reached the network through `ads().update()`, and the parity calls that switch something on or raise a budget answer `403 start_in_app` (a `PermissionDeniedException`), and the error message names the page where the person does it. Google (`api_draft_only` on `ads().capabilities()`) always stops at the draft, also with `ads:spend`. `ads().pause()` and `ads().delete()` stay open, except on the networks in `api_stop_in_app` (Google), where a campaign that reached the network also answers `403 start_in_app`. Only a paused campaign resumes (`409 not_paused`). The calls that start or raise spend repeat the amount (`confirm_budget_amount`) and are not retried after a 5xx or a timeout, only after a 429, because the first attempt may have started the ad.
+Boost a published post or create a new ad on Meta, Pinterest, TikTok, LinkedIn, X and Google. Boosts and new ads are drafts: your code writes the draft, and the person who pays sees the amount and starts the ad in OmniSocials from the draft's `review_url`. A key starts and raises spend itself only with the opt-in **Start ads** switch (scope `ads:spend`). Without it `ads().activate()`, `ads().activateMulti()`, `ads().resume()`, `ads().drafts().launch()`, a budget raise or any change of a campaign that reached the network through `ads().update()`, and the parity calls that switch something on or raise a budget answer `403 start_in_app` (a `PermissionDeniedException`), and the error message names the page where the person does it. Google (`api_draft_only` on `ads().capabilities()`) always stops at the draft, also with `ads:spend`. `ads().pause()` and `ads().delete()` stay open, except on the networks in `api_stop_in_app` (Google), where a campaign that reached the network also answers `403 start_in_app`. Only a paused campaign resumes (`409 not_paused`). A draft that a person sent to the workspace's client for approval in OmniSocials carries `client_approval` (the client's answer: `waiting`, `approved`, `changes` with their `note`, or `cancelled`); while it waits, the launch answers `409 waiting_for_client`. A client of the organisation reads no leads, lead forms, ad comments or other people's details in Ads (`403 client_personal_data`). The calls that start or raise spend repeat the amount (`confirm_budget_amount`) and are not retried after a 5xx or a timeout, only after a 429, because the first attempt may have started the ad.
 
 The `ads:read` and `ads:write` scopes are opt-in: create the API key with **Ads** switched on (Settings, API). `ads:spend` is the **Start ads** switch under it, offered only to a person with `manage_ads`. A key without a scope it needs gets a `PermissionDeniedException` with code `insufficient_scope`. Ad accounts are connected and picked in the OmniSocials dashboard. Budgets are in major units (10 = 10 EUR) in the ad account's currency: a draft whose `budget.currency` differs from an attached ad account's currency gets `400 currency_mismatch`, and an ads error may name the field in `e.getBody().path("error").path("param")` (here `budget.currency`).
 
@@ -903,6 +921,43 @@ System.out.println("Check and start the ad here: " + draft.get("review_url").asT
 
 A draft needs no ad account; `client.ads().drafts().attachAccount(groupId, "meta", adAccountId)` sets one, and `campaigns[].readiness` says what still stops a network. With a key that has `ads:spend`, `client.ads().drafts().launch(draft.get("group_id").asText(), 10)` starts the draft after the person agreed to the amount; Google is skipped with code `start_in_app`. Without `ads:spend` the call answers `403 start_in_app`. To confirm a different daily amount per campaign it takes `Params.of("confirm_budget_amounts", Params.of("41", 10, "42", 20))` as `launch(groupId, params)`. `drafts().update(groupId, params)` replaces the whole draft (HTTP PUT). On Meta an ad can carry a second upright 9:16 file for Stories and Reels: `placement_media` with `stories_reels` (`url`, `type`).
 
+### Ad creatives (made in your brand)
+
+`client.ads().creatives()` makes ads for you: pick one of the ad types (Customer story, Comparison, One number, Offer, How-to and more), give a brief, and OmniSocials makes 3 versions in the workspace's brand (picture, short video or carousel, with the ad text). Each made file is also in the media Library, so a draft can use it.
+
+```java
+JsonNode types = client.ads().creatives().types().get("data");
+// types.get("makes").get("testimonial") says what a make produces, types.get("briefs") holds a starting
+// brief per type, types.get("blocked") is null for a type that can be made, types.get("pricing") the cost.
+
+JsonNode made = client.ads().creatives().make(
+    "testimonial",
+    "Quote: \"We plan a month of posts in one afternoon.\" - Sanne, Studio Noord").get("data");
+// HTTP 202: 3 versions in status "making"
+
+JsonNode versions;
+boolean making;
+do {
+  Thread.sleep(5000);
+  versions = client.ads().creatives()
+      .list(Params.of("batch_id", made.get("batch_id").asText()))
+      .get("data").get("creatives");
+  making = false;
+  for (JsonNode v : versions) {
+    making |= "making".equals(v.get("status").asText());
+  }
+} while (making);
+
+for (JsonNode v : versions) {
+  if ("ready".equals(v.get("status").asText())) {
+    // Put media.url in an ad of ads().drafts().create().
+    System.out.println(v.get("media").get("url").asText() + " " + v.path("ad_text").path("headline").asText());
+  }
+}
+```
+
+A make costs 1 credit per version (3 per make) from the organisation's balance (`402 insufficient_credits` when it is too low; at most 20 makes an hour per workspace, `429 too_many_makes`). A version that fails gives its credit back. `make()` is not retried after a 5xx or a timeout (only a 429): read the batch with `list(Params.of("batch_id", ...))` to see whether it started. `make(Params.of("ad_type", ..., "brief", ..., "example_id", ...))` picks the example to follow. Facts are never made up: a name, a quote, a number or a price only comes from your brief, the brand kit or your posts, and a missing one shows as a [placeholder]. `list()` pages with `limit` (up to 60) and `before` (the answer's `next_before`); `get(id)` reads one version and `delete(id)` takes it out of the list (its files stay in the Library). `types()`, `list()` and `get()` need `ads:read`; `make()` and `delete()` need `ads:write` and the `manage_ads` permission.
+
 ### Boost a post
 
 ```java
@@ -925,7 +980,7 @@ JsonNode boost = client.ads().boost(Params.builder()
 System.out.println(boost.get("status").asText()); // "draft"
 ```
 
-`client.ads().boostMulti(params)` makes one draft boost per ad account (`ad_account_ids`, up to 10, the same budget each). `suggestions()` lists posts that do better than your median, `overview()` the totals (`totals.spend` is null when the campaigns use more than one currency: read `totals_by_currency`, one row per currency), and `list()`, `get(id)`, `pause(id)` and `delete(id)` manage campaigns. Keyword ideas through the connected Google Ads account: `researchKeywords(Params.of("keywords", List.of("running shoes"), "country", "NL"))` and `keywordMetrics(Params.of("keywords", List.of("running shoes", "trail shoes")))`.
+`client.ads().boostMulti(params)` makes one draft boost per ad account (`ad_account_ids`, up to 10, the same budget each). `suggestions()` lists posts that do better than your median, `overview()` the totals (`totals.spend` is null when the campaigns use more than one currency: read `totals_by_currency`, one row per currency, or `totals_converted` for the spend of every currency in `display_currency` at the ECB rate of each day), and `list()`, `get(id)`, `pause(id)` and `delete(id)` manage campaigns. Keyword ideas through the connected Google Ads account: `researchKeywords(Params.of("keywords", List.of("running shoes"), "country", "NL"))` and `keywordMetrics(Params.of("keywords", List.of("running shoes", "trail shoes")))`.
 
 
 ### The rest of the Ads API

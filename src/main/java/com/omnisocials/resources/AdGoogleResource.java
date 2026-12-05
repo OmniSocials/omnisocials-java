@@ -36,7 +36,9 @@ public final class AdGoogleResource extends ApiResource {
 
   /**
    * {@code GET /ads/google/keywords} - search keywords and negative keywords
-   * ({@code external_campaign_id}, {@code external_ad_set_id}).
+   * ({@code external_campaign_id}, {@code external_ad_set_id}). Also for a
+   * Microsoft Advertising ad account (the ad set id as the tree gives it,
+   * campaign-adgroup).
    */
   public JsonNode keywords(Map<String, Object> query) {
     return read("keywords", query);
@@ -62,7 +64,7 @@ public final class AdGoogleResource extends ApiResource {
     return read("ad-schedule", query);
   }
 
-  /** {@code GET /ads/google/labels} - labels. */
+  /** {@code GET /ads/google/labels} - labels, also of a Microsoft Advertising ad account. */
   public JsonNode labels(Map<String, Object> query) {
     return read("labels", query);
   }

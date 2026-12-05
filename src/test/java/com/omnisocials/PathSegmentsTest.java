@@ -60,6 +60,7 @@ class PathSegmentsTest {
           () -> client.webhooks().rotateSecret(bad),
           () -> client.inbox().markRead(bad),
           () -> client.ads().drafts().get(bad),
+          () -> client.ads().creatives().delete(bad),
         };
         for (Executable call : calls) {
           IllegalArgumentException error = assertThrows(IllegalArgumentException.class, call);

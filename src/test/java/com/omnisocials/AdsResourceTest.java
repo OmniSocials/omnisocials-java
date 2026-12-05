@@ -233,6 +233,104 @@ class AdsResourceTest {
     }
   }
 
+  // ─── Ad creatives (2026-12-01) ─────────────────────────────────────────────
+
+  @Test
+  void creativeCallsSendTheRightRequests() throws IOException {
+    List<Seen> seen = Collections.synchronizedList(new ArrayList<>());
+    try (TestServer server = recording(seen, 200, "{\"data\":{}}")) {
+      OmniSocials client = client(server);
+
+      client.ads().creatives().types();
+      client.ads().creatives().make("testimonial", "Quote: \"It saved me hours\" - Sanne");
+      client.ads().creatives().make("offer", null);
+      client.ads().creatives().make(Params.of("ad_type", "offer", "example_id", "offer-1"));
+      client.ads().creatives().list();
+      client.ads().creatives().list(
+          Params.of(
+              "batch_id", "7d0c1a52-3b5e-4a8f-9f61-2c7b9e0d4a11",
+              "limit", 60,
+              "before", "2026-12-01T10:00:00Z"));
+      client.ads().creatives().get("c 1/x");
+      client.ads().creatives().delete("c-1");
+
+      String[][] expected = {
+        {"GET /ads/creatives/types", ""},
+        {"POST /ads/creatives", "{\"ad_type\":\"testimonial\",\"brief\":\"Quote: \\\"It saved me hours\\\" - Sanne\"}"},
+        {"POST /ads/creatives", "{\"ad_type\":\"offer\"}"},
+        {"POST /ads/creatives", "{\"ad_type\":\"offer\",\"example_id\":\"offer-1\"}"},
+        {"GET /ads/creatives", ""},
+        {"GET /ads/creatives?batch_id=7d0c1a52-3b5e-4a8f-9f61-2c7b9e0d4a11&limit=60&before=2026-12-01T10%3A00%3A00Z", ""},
+        {"GET /ads/creatives/c%201%2Fx", ""},
+        {"DELETE /ads/creatives/c-1", ""},
+      };
+      assertEquals(expected.length, seen.size());
+      for (int i = 0; i < expected.length; i++) {
+        assertEquals(expected[i][0], seen.get(i).line(), "request " + i);
+        assertEquals(expected[i][1], seen.get(i).body, "body of " + expected[i][0]);
+      }
+    }
+  }
+
+  @Test
+  void aCreativeMakeIsSentOnceAfterA502AndAReadIsRetried() throws IOException {
+    List<Seen> seen = Collections.synchronizedList(new ArrayList<>());
+    try (TestServer server = recording(seen, 502, BAD_GATEWAY)) {
+      OmniSocials client = client(server);
+
+      assertThrows(ServerException.class, () -> client.ads().creatives().make("testimonial", null));
+      assertEquals(1, seen.size(), "a make spends credits, so it is not retried after a 502");
+
+      seen.clear();
+      assertThrows(
+          ServerException.class,
+          () -> client.ads().creatives().list(Params.of("batch_id", "7d0c1a52-3b5e-4a8f-9f61-2c7b9e0d4a11")));
+      assertEquals(3, seen.size(), "a read is retried: initial attempt + 2 retries");
+    }
+  }
+
+  @Test
+  void aCreativeMakeWhoseConnectionDropsIsSentOnce() throws IOException {
+    AtomicInteger requests = new AtomicInteger();
+    try (TestServer server =
+        new TestServer(
+            exchange -> {
+              requests.incrementAndGet();
+              exchange.getRequestBody().readAllBytes();
+              exchange.close(); // no answer: the client cannot know whether the make started
+            })) {
+      OmniSocials client = client(server);
+
+      assertThrows(ApiConnectionException.class, () -> client.ads().creatives().make("testimonial", null));
+      assertEquals(1, requests.get(), "a make must not be retried after a connection error");
+    }
+  }
+
+  @Test
+  void aCreativeMakeIsRetriedAfterA429() throws IOException {
+    AtomicInteger requests = new AtomicInteger();
+    try (TestServer server =
+        new TestServer(
+            exchange -> {
+              exchange.getResponseHeaders().set("Retry-After", "0");
+              if (requests.incrementAndGet() == 1) {
+                TestServer.respond(
+                    exchange,
+                    429,
+                    "{\"error\":{\"code\":\"rate_limit_exceeded\",\"message\":\"Slow down\"}}");
+              } else {
+                TestServer.respond(
+                    exchange, 202, "{\"data\":{\"batch_id\":\"b-1\",\"credits_used\":3,\"creatives\":[]}}");
+              }
+            })) {
+      JsonNode made = client(server).ads().creatives().make("testimonial", null);
+
+      assertEquals(2, requests.get(), "a 429 means nothing was charged, so it is retried");
+      assertEquals("b-1", made.get("data").get("batch_id").asText());
+      assertEquals(3, made.get("data").get("credits_used").asInt());
+    }
+  }
+
   // ─── Ads API parity (2026-11-05) ───────────────────────────────────────────
 
   @Test

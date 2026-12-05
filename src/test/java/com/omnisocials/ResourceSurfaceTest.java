@@ -10,6 +10,7 @@ import com.omnisocials.resources.AdBudgetSchedulesResource;
 import com.omnisocials.resources.AdCampaignAdsResource;
 import com.omnisocials.resources.AdCommentsResource;
 import com.omnisocials.resources.AdConversionsResource;
+import com.omnisocials.resources.AdCreativesResource;
 import com.omnisocials.resources.AdDraftsResource;
 import com.omnisocials.resources.AdGoogleResource;
 import com.omnisocials.resources.AdInsightsResource;
@@ -140,7 +141,7 @@ class ResourceSurfaceTest {
   void adsSurface() {
     assertHasMethods(
         AdsResource.class,
-        "drafts", "listAccounts", "capabilities", "list", "get", "boost", "boostMulti",
+        "drafts", "creatives", "listAccounts", "capabilities", "list", "get", "boost", "boostMulti",
         "update", "activate", "activateMulti", "pause", "resume", "delete", "overview",
         "suggestions", "researchKeywords", "keywordMetrics");
     // POST /ads/campaigns was removed: a new ad is ads().drafts().create().
@@ -151,6 +152,7 @@ class ResourceSurfaceTest {
     assertHasMethods(
         AdDraftsResource.class,
         "defaults", "create", "get", "update", "delete", "attachAccount", "launch");
+    assertHasMethods(AdCreativesResource.class, "types", "make", "list", "get", "delete");
   }
 
   @Test
@@ -239,6 +241,7 @@ class ResourceSurfaceTest {
     assertNotNull(client.automations());
     assertNotNull(client.ads());
     assertNotNull(client.ads().drafts());
+    assertNotNull(client.ads().creatives());
     assertNotNull(client.inbox());
     assertNotNull(client.webhooks());
     assertNotNull(client.limits());

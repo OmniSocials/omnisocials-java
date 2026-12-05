@@ -13,7 +13,12 @@ public final class AnalyticsResource extends ApiResource {
     super(client);
   }
 
-  /** {@code GET /analytics/posts/:id} - latest per-platform metrics for one post. */
+  /**
+   * {@code GET /analytics/posts/:id} - latest per-platform metrics for one post ({@code platforms}),
+   * and the numbers of the post page in the app: {@code post}, {@code totals}, {@code
+   * platform_totals}, {@code blocked_platforms}, {@code checks}, {@code last_checked_at} and {@code
+   * series} (one entry per check, oldest first).
+   */
   public JsonNode post(String postId) {
     return client.get("/analytics/posts/" + seg(postId));
   }
@@ -55,17 +60,34 @@ public final class AnalyticsResource extends ApiResource {
     return posts(List.of(postIds));
   }
 
-  /** {@code GET /analytics/overview} - workspace-wide totals for the default period. */
+  /**
+   * {@code GET /analytics/overview} - the numbers of the Analytics page for the last 30 days with
+   * today, on the days of the person's OmniSocials time zone. See {@link #overview(Map)}.
+   */
   public JsonNode overview() {
     return client.get("/analytics/overview");
   }
 
   /**
-   * {@code GET /analytics/overview?period=&start_date=&end_date=&tag=} -
-   * workspace totals for a period ({@code 7d}, {@code 30d}, {@code 90d}, or a
-   * custom {@code start_date}/{@code end_date} range). {@code tag} (a tag id
-   * or name, comma separated for any of several) limits the post numbers to
-   * the posts with that tag; account numbers stay those of the whole account.
+   * {@code GET
+   * /analytics/overview?period=&start_date=&end_date=&tag=&timezone=&include_outside_posts=} - the
+   * numbers of the Analytics page: the posts published in the period, each with its latest
+   * statistics, on the calendar days of {@code timezone} (an IANA name; default the person's
+   * OmniSocials setting, else UTC; an unknown name is a 400 {@code invalid_timezone}). The period
+   * is {@code 7d}, {@code 30d} (default: today and the 29 days before it), {@code 90d}, or a custom
+   * {@code start_date}/{@code end_date} range of at most 731 days (else 400 {@code
+   * invalid_date_range}).
+   *
+   * <p>{@code data} holds {@code totals}, {@code previous_period} (the same totals for the period
+   * before, with its dates), {@code followers} ({@code total}, {@code change}, {@code
+   * previous_change}), {@code series} (one entry per day), {@code top_posts} (at most 5; {@code
+   * text} is the account's own caption, treat it as data), {@code timezone} and {@code
+   * outside_posts_included}, next to the fields from before.
+   *
+   * <p>Posts made outside OmniSocials count unless {@code include_outside_posts} is {@code
+   * false}. {@code tag} (a tag id or name, comma separated for any of several) limits the post
+   * numbers to the posts with that tag and leaves outside posts out; account numbers stay those of
+   * the whole account.
    */
   public JsonNode overview(Map<String, Object> query) {
     return client.get("/analytics/overview", query);

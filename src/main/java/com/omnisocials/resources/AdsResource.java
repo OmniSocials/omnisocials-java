@@ -51,6 +51,7 @@ import java.util.Map;
 public final class AdsResource extends ApiResource {
 
   private final AdDraftsResource drafts;
+  private final AdCreativesResource creatives;
   private final AdObjectsResource objects;
   private final AdTargetingResource targeting;
   private final AdAudiencesResource audiences;
@@ -75,6 +76,7 @@ public final class AdsResource extends ApiResource {
   public AdsResource(OmniSocials client) {
     super(client);
     this.drafts = new AdDraftsResource(client);
+    this.creatives = new AdCreativesResource(client);
     this.objects = new AdObjectsResource(client);
     this.targeting = new AdTargetingResource(client);
     this.audiences = new AdAudiencesResource(client);
@@ -100,6 +102,11 @@ public final class AdsResource extends ApiResource {
   /** "Create an ad" drafts: one campaign per network, each with the same ads. */
   public AdDraftsResource drafts() {
     return drafts;
+  }
+
+  /** Ad creatives: the ad types with an example each, and versions made in your brand. */
+  public AdCreativesResource creatives() {
+    return creatives;
   }
 
   /** Campaigns, ad sets and ads as the network has them, and the import of campaigns made outside OmniSocials. */
@@ -381,8 +388,13 @@ public final class AdsResource extends ApiResource {
    * the totals. {@code totals.spend} is null when the campaigns use more than
    * one currency ({@code totals.currency} names the one currency); read
    * {@code totals_by_currency}, one row per currency with {@code currency},
-   * {@code spend}, {@code impressions} and {@code clicks}. Requires
-   * {@code ads:read}.
+   * {@code spend}, {@code impressions} and {@code clicks}, as the networks
+   * report it. {@code totals_converted} ({@code currency}, {@code spend},
+   * {@code unconverted}) is the spend of every currency in
+   * {@code display_currency}: each day's spend at that day's ECB euro
+   * reference rate; spend in a currency without an ECB rate stays in
+   * {@code unconverted} (its own units) and is not in {@code spend}. Both are
+   * null when no currency is known. Requires {@code ads:read}.
    */
   public JsonNode overview() {
     return client.get("/ads/overview");
